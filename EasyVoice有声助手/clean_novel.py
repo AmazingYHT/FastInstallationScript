@@ -30,7 +30,7 @@ DEFAULT_WORKERS = min(4, MAX_AVAILABLE_WORKERS)
 TTS_CHANNELS = {
     "easyvoice": {
         "name": "EasyVoice",
-        "api_url": "https://vo.zt.yonght.top:2026/api/v1/tts/generateJson",
+        "api_url": "http://127.0.0.1:3110/api/v1/tts/generateJson",
         "max_chars": 3000,
         "voices": [
             ("zh-CN-XiaoxiaoNeural", "女声-新闻/小说"),
@@ -321,10 +321,13 @@ class NovelCleanerGUI:
         self.channel_combo.set(TTS_CHANNELS["easyvoice"]["name"])
         self.channel_combo.bind("<<ComboboxSelected>>", self.on_channel_changed)
 
+        # 预置默认 API 地址，可自行修改
         ttk.Label(api_frame, text="API地址:").grid(row=1, column=0, sticky=tk.W, pady=3)
         self.api_url_entry = ttk.Entry(api_frame)
-        self.api_url_entry.insert(0, TTS_CHANNELS["easyvoice"]["api_url"])
         self.api_url_entry.grid(row=1, column=1, sticky=tk.EW, padx=5, pady=3)
+        self.api_url_entry.insert(0, TTS_CHANNELS["easyvoice"]["api_url"])
+        ttk.Label(api_frame, text="默认已填好，可按需修改", foreground="gray",
+                  font=("Microsoft YaHei", 8)).grid(row=2, column=1, sticky=tk.W, padx=5)
         api_frame.columnconfigure(1, weight=1)
 
         # 语音参数配置
@@ -826,14 +829,13 @@ class NovelCleanerGUI:
         if channel_key:
             self.tts_channel.set(channel_key)
             channel_config = TTS_CHANNELS[channel_key]
-            
-            self.api_url_entry.delete(0, tk.END)
-            self.api_url_entry.insert(0, channel_config["api_url"])
-            
+
             self.voice_list = channel_config["voices"]
             self.voice_combo['values'] = [v[0] for v in self.voice_list]
             self.voice_var.set(channel_config["default_voice"])
             self.voice_desc_var.set(channel_config["default_voice_desc"])
+            self.api_url_entry.delete(0, tk.END)
+            self.api_url_entry.insert(0, channel_config["api_url"])
             
             self.log(f"切换到渠道: {channel_config['name']} (最大支持 {channel_config['max_chars']} 字符)")
 
@@ -1172,7 +1174,12 @@ class NovelCleanerGUI:
                                 audio_bytes = base64.b64decode(audio_data.split(',')[1])
                                 return audio_bytes, 'audio'
                             elif isinstance(audio_data, str) and (audio_data.startswith('http') or audio_data.startswith('/')):
-                                return self._download_audio_from_url(audio_data if audio_data.startswith('http') else f"https://speechma.com{audio_data}")
+                                if audio_data.startswith('http'):
+                                    return self._download_audio_from_url(audio_data)
+                                parts = api_url.split("/")[:3]
+                                if len(parts) == 3:
+                                    return self._download_audio_from_url(f"{'/'.join(parts)}{audio_data}")
+                                return self._download_audio_from_url(audio_data)
                         if 'url' in data or 'audio_url' in data or 'download_url' in data or 'mp3' in data:
                             audio_url = data.get('url') or data.get('audio_url') or data.get('download_url') or data.get('mp3')
                             self.log(f"  从URL下载音频: {audio_url}")
@@ -1302,17 +1309,20 @@ class NovelCleanerGUI:
     def process_audio_generation(self, audio_output_dir):
         """处理有声生成（后台线程）- 支持多线程"""
         try:
-            api_url = self.api_url_entry.get().strip()
+            channel_key = self.tts_channel.get()
+            channel_config = TTS_CHANNELS[channel_key]
+            api_url = self.api_url_entry.get().strip() or channel_config["api_url"]
+            if not api_url:
+                self.log("✗ 请先在「API地址」中填写 TTS 服务地址")
+                messagebox.showwarning("提示", "请先填写 API 地址")
+                return
             voice = self.voice_var.get()
             rate = self.rate_var.get()
             pitch = self.pitch_var.get()
             volume = self.volume_var.get()
-            channel_key = self.tts_channel.get()
-            channel_config = TTS_CHANNELS[channel_key]
             max_chars = channel_config["max_chars"]
 
             self.log(f"渠道: {channel_config['name']}")
-            self.log(f"API地址: {api_url}")
             self.log(f"语音参数: voice={voice}, rate={rate}, pitch={pitch}, volume={volume}")
             self.log(f"文本切分长度: {max_chars} 字符")
 

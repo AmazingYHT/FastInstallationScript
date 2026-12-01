@@ -7,6 +7,38 @@
 | v1.0 | 2026-02-26 | 初始版本，支持文本清理、章节切分、有声生成 |
 | v1.1 | 2026-03-04 | 功能增强：API端口修正、章节检测增强、长文本分割、重试机制 |
 | v1.2 | 2026-04-08 | 渠道扩展：新增SpeechMa渠道、多线程加速、线程安全日志、25种中文语音 |
+| v1.3 | 2026-12-01 | 打包为 exe 双击运行；API 地址可编辑并预置默认值（EasyVoice 默认 127.0.0.1 本地地址，SpeechMa 保留官方地址）；切换渠道自动回填默认地址 |
+
+---
+
+## 📝 v1.3 版本更新详情
+
+### 1. 打包为 exe，双击运行
+无需安装 Python 或执行命令，直接双击 `小说有声助手.exe` 即可打开图形界面。
+
+- 单文件打包，首次启动会先解压资源，约需 20 秒才出现窗口，属正常现象。
+- exe 同级目录会生成 `audio/`（音频缓存）和 `logs/`（日志）文件夹。
+
+### 2. API 地址：可编辑 + 默认值
+**修改位置**: `TTS_CHANNELS` 配置 (第30-51行) 与 `API配置` 区域
+
+```python
+"easyvoice": {
+    "name": "EasyVoice",
+    "api_url": "http://127.0.0.1:3110/api/v1/tts/generateJson",  # 自建服务，地址用 127.0.0.1
+    ...
+},
+"speechma": {
+    "name": "SpeechMa",
+    "api_url": "https://speechma.com/com.api/tts-api.php",        # 官方云端服务
+    ...
+},
+```
+
+- EasyVoice 为自建服务，默认地址指向本地 `127.0.0.1:3110`（与 `docker-compose.yml` 端口映射一致），如部署在其他主机请自行修改。
+- SpeechMa 为官方云端服务，默认地址保持官方域名不变。
+- 界面「API地址」输入框启动时预置 EasyVoice 默认地址；切换渠道会自动回填对应渠道的默认地址，仍可手动修改。
+- 地址为空时会回退使用渠道默认值，不会发起空请求。
 
 ---
 
@@ -19,7 +51,7 @@
 TTS_CHANNELS = {
     "easyvoice": {
         "name": "EasyVoice",
-        "api_url": "https://vo.zt.yonght.top:2026/api/v1/tts/generateJson",
+        "api_url": "http://127.0.0.1:3110/api/v1/tts/generateJson",
         "max_chars": 3000,
         "voices": [...],
     },
@@ -308,6 +340,7 @@ def call_tts_api(self, text, api_url, voice, rate, pitch, volume, channel_key="e
 
 ### 2. 生成有声
 - **多渠道支持**: EasyVoice（本地）和 SpeechMa（云端）
+- **API 地址可编辑**: 预置渠道默认地址，可按实际部署修改
 - **25种中文语音**: 内地、方言、粤语、台湾、多口音
 - **多线程加速**: 可选并行处理，提升效率
 - 支持暂停/继续/停止控制（单线程模式）
@@ -318,10 +351,11 @@ def call_tts_api(self, text, api_url, voice, rate, pitch, volume, channel_key="e
 
 ## 📦 环境要求
 
-- **Python 版本**: 3.7+
-- **依赖库**: requests
+- **双击运行**: 无需任何环境，直接运行 `dist/小说有声助手.exe`
+- **源码运行**: Python 3.7+，依赖 `requests`
+- **自行打包**: 需额外安装 `pyinstaller`，详见「打包为 exe」章节
 
-### 安装依赖
+### 安装依赖（仅源码运行需要）
 
 ```bash
 pip install -r requirements.txt
@@ -329,13 +363,88 @@ pip install -r requirements.txt
 
 ---
 
+## 📦 打包为 exe
+
+### 1. 安装打包工具
+
+```bash
+pip install pyinstaller
+```
+
+> 已在 Python 3.13 + PyInstaller 6.x 环境验证。
+
+### 2. 打包命令
+
+在 `EasyVoice有声助手` 目录下执行（推荐用 spec 文件，参数已固化）：
+
+```bash
+python -m PyInstaller --noconfirm --clean 小说有声助手.spec
+```
+
+打包产物：`dist/小说有声助手.exe`（单文件、无控制台黑框）。
+
+### 3. 首次打包（还没有 spec 文件时）
+
+```bash
+python -m PyInstaller --onefile --windowed --name "小说有声助手" clean_novel.py
+```
+
+关键参数说明：
+
+| 参数 | 作用 |
+|------|------|
+| `--onefile` | 打包成单个 exe 文件 |
+| `--windowed` | 不显示命令行控制台窗口（GUI 程序必需） |
+| `--name` | 生成的 exe 名称 |
+| `--noconfirm` | 覆盖输出目录不询问 |
+| `--clean` | 打包前清理缓存，避免旧文件残留 |
+
+生成 `小说有声助手.spec` 后，可编辑其中的 `hiddenimports` 补充隐式依赖（本项目已包含 `requests` 与 `tkinter` 各子模块）：
+
+```python
+hiddenimports=['requests', 'tkinter', 'tkinter.ttk', 'tkinter.filedialog',
+               'tkinter.scrolledtext', 'tkinter.messagebox'],
+```
+
+### 4. 打包后验证
+
+- 双击 `dist/小说有声助手.exe`，等待约 20 秒（单文件需解压资源）应出现窗口。
+- 若 PowerShell 检查，建议等待 20 秒后再看窗口句柄：
+
+```powershell
+Start-Process ".\dist\小说有声助手.exe"
+Start-Sleep -Seconds 22
+Get-Process | Where-Object { $_.ProcessName -match '小说有声助手' }
+```
+
+- 打包过程会生成 `build/`、`__pycache__/`，属临时产物，可安全删除。
+
+### 5. 常见打包问题
+
+| 问题 | 解决方案 |
+|------|----------|
+| 双击 exe 无窗口 | 首次启动解压较慢，等待约 20 秒；若仍无窗口，用 `--console` 打调试版查看报错 |
+| 提示缺少模块 | 在 spec 的 `hiddenimports` 中补充对应模块后重新打包 |
+| 代码改动后未生效 | 必须先重新打包，exe 不会随源码自动更新 |
+| 被杀毒软件拦截 | PyInstaller 单文件打包易被误报，添加信任或改用 `--onedir` |
+
+---
+
 ## 🚀 使用方法
 
 ### 启动程序
 
+**方式一（推荐）**：双击 `小说有声助手.exe`
+
+首次启动需解压资源，约 20 秒后出现窗口。
+
+**方式二**：源码运行
+
 ```bash
 python clean_novel.py
 ```
+
+> 修改源码后需重新打包 exe，详见上方「📦 打包为 exe」章节。
 
 ---
 
@@ -364,33 +473,39 @@ python clean_novel.py
    - **EasyVoice**: 自建/本地 TTS 服务，支持 3000 字符
    - **SpeechMa**: 云端服务，支持 2000 字符，25 种中文语音
 
-2. **选择输入源**
+2. **确认 API 地址**
+   - 输入框已预置默认地址，切换渠道会自动回填对应默认地址
+   - EasyVoice 默认 `http://127.0.0.1:3110/...`，部署在其他主机时需改为实际地址
+   - SpeechMa 使用官方地址，一般无需修改
+
+3. **选择输入源**
    - 文件夹模式: 自动处理所有txt文件
    - 多选文件模式: 手动选择指定文件
 
-3. **配置音频输出目录**
+4. **配置音频输出目录**
 
-4. **设置语音参数**
+5. **设置语音参数**
    - 语音: 根据渠道选择（切换渠道自动更新列表）
    - 语速/音调/音量: 可调节
 
-5. **多线程设置**（可选）
+6. **多线程设置**（可选）
    - 勾选"启用多线程"
    - 设置线程数（建议 2-8）
    - 注意：多线程模式下暂停功能不可用
 
-6. **开始生成**
+7. **开始生成**
    - 点击"开始生成有声"
    - 单线程模式支持暂停/继续/停止
    - 查看日志了解进度
 
 ---
-
 ## 📁 文件说明
 
 | 文件 | 说明 |
 |------|------|
 | `clean_novel.py` | 主程序 |
+| `小说有声助手.spec` | PyInstaller 打包配置 |
+| `dist/小说有声助手.exe` | 打包成品，双击运行 |
 | `requirements.txt` | 依赖列表 |
 | `docker-compose.yml` | TTS 服务 Docker 配置 |
 
@@ -399,6 +514,7 @@ python clean_novel.py
 ## ⚠️ 注意事项
 
 1. **渠道选择**: SpeechMa 为云端服务，无需本地部署；EasyVoice 需自建服务
+2. **API 地址**: EasyVoice 默认指向 `127.0.0.1:3110`，若服务部署在其他主机/端口，请在「API地址」中改为实际地址
 2. **文件备份**: 建议先备份原始小说文件
 3. **编码问题**: 乱码时尝试手动指定编码
 4. **章节识别**: 章节标题需独占一行
@@ -413,7 +529,8 @@ python clean_novel.py
 |------|----------|
 | 乱码 | 尝试切换文件编码，优先使用 auto |
 | 无法切分 | 检查章节标题是否独占一行 |
-| API调用失败 | 检查TTS服务/渠道选择，查看日志 |
+| API调用失败 | 检查TTS服务/渠道选择，确认「API地址」是否为实际部署地址，查看日志 |
+| 双击 exe 无反应 | 单文件首次启动需解压，约 20 秒后出窗口，请稍候 |
 | 长文本超时 | 已自动分割，无需处理 |
 | SpeechMa无响应 | 检查网络连接，测试语音脚本 |
 | 多线程卡住 | 降低线程数，或切换单线程模式 |
